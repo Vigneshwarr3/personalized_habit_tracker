@@ -12,7 +12,7 @@ import { useIsDark, useIsNarrow, useIsTouch } from "@/lib/device"
 import { useCategories, type Dashboard, type HeatCell } from "@/lib/queries"
 import { fmtDate } from "@/lib/time"
 import {
-  UNCLASSIFIED_COLOR, cellKey, hoverText, paintLabels, presentCategories, rounded, tickStep,
+  UNCLASSIFIED_COLOR, cellAt, cellKey, hoverText, paintLabels, presentCategories, rounded, tickStep,
 } from "./heatmapModel"
 
 const MAX_ROUNDED_DAYS = 45 // beyond this, plain squares (hundreds of rounded shapes get slow)
@@ -104,6 +104,7 @@ export function Heatmap({ data, today, tz, showLegend }: { data: Dashboard; toda
   // On touch screens Plotly reports one tap twice (the touch, then the browser's emulated mouse click):
   // ignore a repeat on the same hour within half a second, or the tap would pick and un-pick it.
   const lastClick = useRef({ key: "", at: 0 })
+  const plotBox = useRef<HTMLDivElement>(null) // the chart's box, to turn a tap's position into an hour
   const onTap = (key: string) => {
     const now = Date.now()
     if (lastClick.current.key === key && now - lastClick.current.at < 500) return
@@ -119,15 +120,17 @@ export function Heatmap({ data, today, tz, showLegend }: { data: Dashboard; toda
 
   return (
     <div>
+      <div ref={plotBox}>
       <Plot
         data={traces} layout={layout} height={narrow ? 560 : 600}
         ariaLabel={`Heatmap of your hours by day from ${dates[0]} to ${dates[dates.length - 1]}; each hour is colored by its category.`}
-        onClick={(e) => { const k = e.points[0]?.customdata; if (typeof k === "string") onTap(k) }}
+        onClick={(e) => { const k = cellAt(e, plotBox.current?.getBoundingClientRect(), dates); if (k) onTap(k) }}
         onSelected={(e) => {
           const keys = (e?.points ?? []).map((p) => p.customdata).filter((k): k is string => typeof k === "string")
           if (keys.length) setPicked((s) => new Set([...s, ...keys]))
         }}
       />
+      </div>
       <PaintPanel picked={picked} tz={tz} onDone={() => setPicked(new Set())} touch={touch} />
       {showLegend && present.length > 0 && (
         <ul className="mt-3 flex flex-wrap gap-x-3 gap-y-1 text-sm" aria-label="Categories in view">

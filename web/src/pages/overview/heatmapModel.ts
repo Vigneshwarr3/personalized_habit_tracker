@@ -1,4 +1,5 @@
 /** Pure helpers for the hour-by-day heatmap (kept apart from the chart so they can be unit-tested). */
+import type { PlotMouseEvent } from "plotly.js"
 import type { HeatCell } from "@/lib/queries"
 import { localTs } from "@/lib/time"
 
@@ -59,4 +60,20 @@ export function rounded(x0: number, y0: number, x1: number, y1: number, rx: numb
 export function tickStep(nDays: number, narrow: boolean): number {
   if (nDays <= (narrow ? 8 : 16)) return 1
   return nDays <= (narrow ? 16 : 31) ? 2 : 7
+}
+
+/** The hour under the finger or mouse, worked out from where the event happened. Plotly's own answer comes from its
+ * hover tracking, which on touch screens sometimes still points at the previous tap. */
+type Axis = { p2c: (px: number) => number; _offset: number }
+export function cellAt(e: PlotMouseEvent, box: DOMRect | undefined, dates: string[]): string | undefined {
+  const pt = e.points?.[0] as unknown as { xaxis?: Axis; yaxis?: Axis; customdata?: unknown } | undefined
+  const ev = e.event as (MouseEvent & { changedTouches?: TouchList }) | undefined
+  const touch = ev?.changedTouches?.[0]
+  const x = touch?.clientX ?? ev?.clientX, y = touch?.clientY ?? ev?.clientY
+  if (pt?.xaxis && pt.yaxis && box && typeof x === "number" && typeof y === "number") {
+    const col = Math.round(pt.xaxis.p2c(x - box.left - pt.xaxis._offset))
+    const hour = Math.round(pt.yaxis.p2c(y - box.top - pt.yaxis._offset))
+    if (col >= 0 && col < dates.length && hour >= 0 && hour <= 23) return cellKey(dates[col], hour)
+  }
+  return typeof pt?.customdata === "string" ? pt.customdata : undefined // fallback: Plotly's answer
 }

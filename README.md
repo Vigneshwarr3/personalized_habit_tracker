@@ -81,7 +81,7 @@ The script:
 2. Creates `~/habit-tracker/.env` once (mode 600) with a random `HT_ADMIN_TOKEN`, your Tailscale login, and `GROQ_API_KEY` copied from the local `.env`.
 3. Builds the image (including the web app) and starts the API container.
 4. Runs the test suite inside the container.
-5. Sets up `tailscale serve` on :8765. The old dashboard addresses (:8501, and http :8051) point to the same app, so old links and home-screen shortcuts keep working.
+5. Sets up `tailscale serve` on :8765, the only address (API and web app). It switches off the old dashboard addresses :8501 and http :8051.
 6. Checks `/health` from this Mac over the tailnet.
 
 It never touches `data/` and never deletes files on the server.
@@ -147,13 +147,11 @@ In those cases the time counts as **active** and is flagged `media` (watching a 
 1. Install **Tailscale** on Android and log in with the same account.
 2. Open `https://your-server.your-tailnet.ts.net:8765/ui/` and choose **Add to Home screen**. (Or use the Android app, which opens the same page.)
 
-Web app addresses (all tailnet-only, all served by `tailscale serve`, all with the owner check):
+Web app address (tailnet-only, served by `tailscale serve`, with the owner check):
 
 | URL | Notes |
 |---|---|
-| `https://your-server.your-tailnet.ts.net:8765/ui/` | Recommended (HTTPS: needed to open offline and remember your data) |
-| `https://your-server.your-tailnet.ts.net:8501` | The old dashboard address; opens the same app |
-| `http://server:8051` | Short version. Plain HTTP (Tailscale still encrypts the traffic), but browsers won't keep the app for offline use there. |
+| `https://your-server.your-tailnet.ts.net:8765/ui/` | The only address (HTTPS: needed to open offline and remember your data) |
 | ~~`100.x.y.z:…`~~ | Doesn't work. The certificate is for the name, and `tailscale serve` routes by hostname. Exposing the container on the IP directly would skip the owner check. |
 
 The layout adapts to the phone: the heatmap comes first and the pie chart sits underneath.
@@ -213,7 +211,8 @@ To rebuild the app (the SDK was installed with Homebrew):
 **Activities › Sub-activities**: everything is filed under 11 activities:
 - Watching, Learning, Project, Everyday activities, Travel, Sleep, Exercise, Unproductive, Work, Career, Friends/Family.
 - Each activity has a color, and its sub-activities get shades of it. Change any color on **Categories**; sub-activities you haven't recolored follow their activity.
-- The heatmap is colored by activity. The pie shows activities, each slice labelled with its name and share (outside, with a line, when it doesn't fit; slices under 3% have no label). Hover a slice for its total, average per day (over the days in the range that have tracked data) and top 3 sub-activities; click it for its full breakdown ("← All activities" goes back). On a phone: tap once for the details, tap again for the breakdown.
+- The heatmap is colored by activity. The pie shows activities, each slice labelled with its name and share (outside, with a line, when it doesn't fit; slices under 3% have no label). Hover a slice for its total, average per day (over the days in the range that have tracked data) and top 3 sub-activities; click it for its full breakdown, shown in the same place ("← All activities" or the Back button returns). On wide screens the pie is centered next to the heatmap and grows with the column, up to about 300 px. On phones it's about 240 px (Pixel 7a); labels outside the pie use slightly smaller text and long names go on two lines ("Unpro-" / "ductive"), and a fixed-size box under the pie shows the tapped slice's details, so the page never jumps when the breakdown opens. Labels are placed all together: outside labels grow away from the pie and move apart when they'd collide. On a phone: tap once for the details, tap again for the breakdown.
+- **Trend** (under the heatmap and pie): pick an activity in the pie to see its hours per day over the selected range: a thick line for the activity and a thin one per sub-activity (days with nothing tracked count as 0 h). In the breakdown, click a sub-activity to see only its line; click it again for all. The **Trend line** switch (on by default, remembered on each device) adds a dashed straight best-fit line over the activity, or the selected sub-activity. Ranges over 60 days show one point per week (that week's total).
 - Categories from before activities stay as they were until you use **Categories → Move old categories**. Nothing is deleted, and moves can be undone.
 - **Sessions** (Settings): watching for 2 h or more in one go counts as Unproductive › Binge watching. Social media or short videos for 30 min or more in one go count as Doom scrolling. The whole session counts, and labels always win.
 - **Places** (Corrections → Places this day): name a place and choose what time there counts as. Places with the same name share the tag. **Open in OpenStreetMap** shows the spot. **Suggest a name** asks OpenStreetMap, sending only that place's rounded coordinates, and only when you press it.
@@ -374,7 +373,7 @@ The tests use synthetic full-day heartbeat streams to cover:
 - **Timestamps** are stored in UTC and shown in `America/Indiana/Indianapolis` (`settings.yaml → timezone`).
 - **Display-awake or audio-playing assertions** count as "media playing", so music while you're away from the keyboard counts as active time. Add players to `ignore_assertion_processes` if you'd rather not count that.
 - **Mac offline buffer** is capped at 500 MB (months of data). If it fills up, collection stops; existing data is never dropped.
-- **Server ports**: the API container binds to `127.0.0.1:18765`, and `tailscale serve` publishes it on the tailnet as :8765 (plus the old dashboard addresses :8501 and http :8051). On this Mac, `127.0.0.1:8765` is already used by another project, which doesn't matter because the agent talks to the server.
+- **Server ports**: the API container binds to `127.0.0.1:18765`, and `tailscale serve` publishes it on the tailnet as :8765 (API and web app). Nothing else is published. On this Mac, `127.0.0.1:8765` is already used by another project, which doesn't matter because the agent talks to the server.
 - **Rule seeds** (job boards, learning sites, apps) are a starting point and can be edited in YAML. Zoom/Teams map to the `meeting` signal, which no routine uses yet because a meeting could be a class or a chat with friends. Label those windows, or add a routine.
 - **Knowledge graph scope**: only items with no rule match, or a rule confidence below 0.6, go through the graph. Items the rules already know aren't stored there unless you correct them.
 - **YouTube channel names** come from YouTube's public oEmbed endpoint, which receives only the video id. Turn this off with `youtube_channel_lookup: false`; without it, videos use title similarity and the LLM.

@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest"
-import { daysTracked, fitsInside, MIN_LABEL_SHARE, perDay, textOn, top3, wrapName } from "@/pages/overview/activity"
+import { daysTracked, fitsInside, MIN_LABEL_SHARE, perDay, pieRadius, textOn, top3, wrapName } from "@/pages/overview/activity"
 import type { HeatCell } from "@/lib/queries"
 
 const cell = (date: string, hour: number): HeatCell =>
@@ -40,5 +40,37 @@ describe("pie labels", () => {
     expect(textOn("#2F343B")).toBe("#ffffff") // graphite
     expect(textOn("#E5322D")).toBe("#111111") // bright red: black has more contrast (4.8 vs 4.3)
     expect(textOn("#B71C1C")).toBe("#ffffff") // dark red
+  })
+})
+
+describe("pie size", () => {
+  it("about 300 px across on a wide screen, never bigger", () => {
+    expect(pieRadius(544, 600)).toBe(150)
+    expect(pieRadius(900, 900)).toBe(150)
+  })
+  it("leaves 100 px each side for outside labels on narrower columns", () => {
+    expect(pieRadius(480, 600)).toBe(140) // 1280 px laptop
+  })
+  it("never taller than its area, never tiny", () => {
+    expect(pieRadius(544, 200)).toBe(70)
+    expect(pieRadius(100, 100)).toBe(60)
+  })
+})
+
+describe("phone pie (compact labels)", () => {
+  it("about 240 px across on a Pixel 7a, a bit less on smaller phones", () => {
+    expect(pieRadius(380, 304, true)).toBe(120) // Pixel 7a: 412 px screen, 380 px column
+    expect(pieRadius(358, 304, true)).toBe(109) // 390 px phone
+    expect(pieRadius(377, 600)).toBe(89)        // a 1024 px screen keeps desktop labels (no change there)
+  })
+  it("long names go on two lines", () => {
+    expect(wrapName("Unproductive", 8, true)).toEqual(["Unpro-", "ductive"])
+    expect(wrapName("Friends/Family", 8, true)).toEqual(["Friends/", "Family"])
+    expect(wrapName("Everyday activities", 8, true)).toEqual(["Everyday", "acti-", "vities"])
+    expect(wrapName("Sleep", 8, true)).toEqual(["Sleep"])
+    expect(wrapName("Bank/Hospital/Others", 8, true)).toEqual(["Bank/", "Hospital/", "Others"])
+  })
+  it("wide screens wrap as before", () => {
+    expect(wrapName("Unproductive")).toEqual(["Unproductive"])
   })
 })

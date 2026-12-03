@@ -1,4 +1,4 @@
-/** Overview: summary cards, hour-by-day heatmap (rows = hours, columns = dates) and hours per activity. */
+/** Overview: summary cards, hour-by-day heatmap (rows = hours, columns = dates), hours per activity and its trend. */
 import { useSearchParams } from "react-router"
 import { PauseCircle } from "lucide-react"
 import { Label } from "@/components/ui/label"
@@ -10,6 +10,7 @@ import { PRESETS, rangeFor } from "./range"
 import { Cards } from "./Cards"
 import { Heatmap } from "./Heatmap"
 import { ActivityPie } from "./ActivityPie"
+import { Trend } from "./Trend"
 import { daysTracked } from "./activity"
 
 export function Overview() {
@@ -82,6 +83,7 @@ export function Overview() {
           {dash.data ? <ActivityPie rows={dash.data.summary.categories} days={daysTracked(dash.data.heatmap)} showLegend={showLegends} /> : <Skeleton className="h-80 w-full" />}
         </section>
       </div>
+      {dash.data ? <Trend cells={dash.data.heatmap} dates={dash.data.dates} rows={dash.data.summary.categories} /> : <Skeleton className="h-80 w-full" />}
     </div>
   )
 }

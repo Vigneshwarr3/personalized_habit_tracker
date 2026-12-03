@@ -65,14 +65,14 @@ ssh "$HOST" "$DC && docker compose -f deploy/docker-compose.yml up -d --build --
 echo "==> 4/6 running the test suite inside the container"
 ssh "$HOST" "$DC && docker compose -f deploy/docker-compose.yml run --rm -T -e HT_DISABLE_BACKGROUND=1 api python -m pytest server/tests -q -p no:cacheprovider -p no:warnings"
 
-echo "==> 5/6 tailscale serve (tailnet only, no Funnel): api + web app :8765; old dashboard addresses https :8501 + http :8051 -> the same"
-ssh "$HOST" "tailscale serve --bg --https=8765 http://127.0.0.1:18765 >/dev/null && tailscale serve --bg --https=8501 http://127.0.0.1:18765 >/dev/null && tailscale serve --bg --http=8051 http://127.0.0.1:18765 >/dev/null && tailscale serve status"
+echo "==> 5/6 tailscale serve (tailnet only, no Funnel): one address, :8765 (API + web app at /ui/)"
+# the old dashboard addresses (:8501, http :8051) are switched off; "off" on an address that's already off is harmless
+ssh "$HOST" "tailscale serve --bg --https=8765 http://127.0.0.1:18765 >/dev/null && { tailscale serve --https=8501 off >/dev/null 2>&1; tailscale serve --http=8051 off >/dev/null 2>&1; true; } && tailscale serve status"
 
 echo "==> 6/6 checking from this Mac over the tailnet"
 for i in 1 2 3 4 5 6 7 8 9 10; do
   if curl -fsS "https://$TS_NAME:8765/health" >/dev/null 2>&1; then break; fi; sleep 3
 done
 curl -fsS "https://$TS_NAME:8765/health"; echo
-echo "    web app:          $(curl -s -o /dev/null -w '%{http_code}' "https://$TS_NAME:8765/ui/")"
-echo "    old address :8501: $(curl -s -o /dev/null -w '%{http_code}' -L "https://$TS_NAME:8501/")"
+echo "    web app: $(curl -s -o /dev/null -w '%{http_code}' "https://$TS_NAME:8765/ui/")"
 echo "done. Web app: https://$TS_NAME:8765/ui/"

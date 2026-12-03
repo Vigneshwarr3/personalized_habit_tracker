@@ -105,3 +105,27 @@ describe("hours per activity", () => {
     expect(acts.get("Learning")!.subs.map((s) => s.name)).toEqual(["A", "B"])
   })
 })
+
+describe("heatmap taps", async () => {
+  const { cellAt } = await import("@/pages/overview/heatmapModel")
+  const dates = ["2026-11-06", "2026-11-07", "2026-11-08"]
+  // plot area starts 50 px from the chart's left and 30 px from its top; each day is 100 px wide, each hour 20 px tall
+  const xaxis = { _offset: 50, p2c: (px: number) => px / 100 - 0.5 }
+  const yaxis = { _offset: 30, p2c: (px: number) => px / 20 - 0.5 }
+  const box = { left: 10, top: 200 } as DOMRect
+  const ev = (x: number, y: number, stale = "2026-11-06|9") =>
+    ({ points: [{ xaxis, yaxis, customdata: stale }], event: { clientX: x, clientY: y } }) as never
+  it("uses where the finger touched, not Plotly's (possibly previous) hover", () => {
+    // day 2 (x 150..250 in plot space), hour 10 (y 200..220)
+    expect(cellAt(ev(10 + 50 + 210, 200 + 30 + 210), box, dates)).toBe("2026-11-08|10")
+    expect(cellAt(ev(10 + 50 + 140, 200 + 30 + 250), box, dates)).toBe("2026-11-07|12")
+  })
+  it("touch events use the finger's position", () => {
+    const e = { points: [{ xaxis, yaxis, customdata: "x" }], event: { changedTouches: [{ clientX: 10 + 50 + 30, clientY: 200 + 30 + 5 }] } } as never
+    expect(cellAt(e, box, dates)).toBe("2026-11-06|0")
+  })
+  it("falls back to Plotly's answer when the position can't be used", () => {
+    expect(cellAt(ev(10 + 50 + 900, 230, "2026-11-07|3"), box, dates)).toBe("2026-11-07|3") // outside the days
+    expect(cellAt({ points: [{ customdata: "2026-11-07|4" }], event: undefined } as never, box, dates)).toBe("2026-11-07|4")
+  })
+})
