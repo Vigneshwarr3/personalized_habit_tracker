@@ -12,7 +12,7 @@ const rows = [row("Work › Meetings", "Work", 2), row("Work › Coding", "Work"
 const dates = ["2026-11-01", "2026-11-02", "2026-11-03"]
 
 describe("trend", () => {
-  it("adds each day's hours per sub-category and in total; empty days are 0 h", () => {
+  it("adds each day's hours of the activity's sub-categories into one total; empty days are 0 h", () => {
     const cells = [
       cell("2026-11-01", 9, { "Work › Meetings": 60, "Sleep": 30 }),
       cell("2026-11-01", 10, { "Work › Coding": 30, "Unclassified": 30 }),
@@ -20,9 +20,8 @@ describe("trend", () => {
     ]
     const t = trendFor(cells, dates, rows, "Work", null)
     expect(t.weekly).toBe(false)
-    expect(t.lines.map((l) => l.name)).toEqual(["Work", "Coding", "Meetings"])
+    expect(t.lines.map((l) => l.name)).toEqual(["Work"]) // one line: the activity's total
     expect(t.points.map((p) => p.values.__total)).toEqual([1.5, 0, 0.75])
-    expect(t.points.map((p) => p.values["Work › Meetings"])).toEqual([1, 0, 0])
   })
   it("a selected sub-category shows only its own line", () => {
     const t = trendFor([cell("2026-11-02", 9, { "Work › Coding": 30, "Work › Meetings": 60 })], dates, rows, "Work", "Coding")

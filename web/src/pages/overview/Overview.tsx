@@ -1,4 +1,6 @@
-/** Overview: summary cards, hour-by-day heatmap (rows = hours, columns = dates), hours per activity and its trend. */
+/** Overview: summary cards, hour-by-day heatmap (rows = hours, columns = dates), hours per activity, and for the
+ * activity picked in the pie: its hours highlighted on the heatmap, its trend, calendar and frequency. */
+import { useMemo, useState } from "react"
 import { useSearchParams } from "react-router"
 import { PauseCircle } from "lucide-react"
 import { Label } from "@/components/ui/label"
@@ -11,7 +13,9 @@ import { Cards } from "./Cards"
 import { Heatmap } from "./Heatmap"
 import { ActivityPie } from "./ActivityPie"
 import { Trend } from "./Trend"
+import { History } from "./History"
 import { daysTracked } from "./activity"
+import { highlightFor } from "./heatmapModel"
 
 export function Overview() {
   const [params, setParams] = useSearchParams()
@@ -23,6 +27,12 @@ export function Overview() {
   const dash = useDashboard(range)
   const kpis = useKpis(range)
   const showLegends = useUiSettings().data?.show_legends ?? false
+  const [armed, setArmed] = useState<string | null>(null) // phone: the pie slice tapped once
+  // highlighted on the heatmap: the open breakdown's activity (or its picked sub-activity), else the phone's tapped slice
+  const activity = params.get("activity"), sub = params.get("sub")
+  const rows = dash.data?.summary.categories
+  const highlight = useMemo(
+    () => (rows ? highlightFor(rows, activity ?? armed, activity ? sub : null) : null), [rows, activity, sub, armed])
 
   const set = (next: Record<string, string>) => setParams(next, { replace: true })
 
@@ -76,14 +86,16 @@ export function Overview() {
       <div className="grid gap-8 lg:grid-cols-[3fr_2fr]">
         <section aria-labelledby="hm-title">
           <h2 id="hm-title" className="mb-2 text-lg font-semibold">Hour by day</h2>
-          {dash.data && today ? <Heatmap data={dash.data} today={today} tz={tz!} showLegend={showLegends} /> : <Skeleton className="h-[600px] w-full" />}
+          {dash.data && today ? <Heatmap data={dash.data} today={today} showLegend={showLegends} highlight={highlight} /> : <Skeleton className="h-[600px] w-full" />}
         </section>
         <section aria-labelledby="pie-title">
           <h2 id="pie-title" className="mb-2 text-lg font-semibold">Hours per activity</h2>
-          {dash.data ? <ActivityPie rows={dash.data.summary.categories} days={daysTracked(dash.data.heatmap)} showLegend={showLegends} /> : <Skeleton className="h-80 w-full" />}
+          {dash.data ? <ActivityPie rows={dash.data.summary.categories} days={daysTracked(dash.data.heatmap)} showLegend={showLegends}
+            armed={armed} onArm={setArmed} /> : <Skeleton className="h-80 w-full" />}
         </section>
       </div>
       {dash.data ? <Trend cells={dash.data.heatmap} dates={dash.data.dates} rows={dash.data.summary.categories} /> : <Skeleton className="h-80 w-full" />}
+      {dash.data ? <History rows={dash.data.summary.categories} /> : <Skeleton className="h-[540px] w-full" />}
     </div>
   )
 }

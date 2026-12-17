@@ -1,5 +1,5 @@
-/** Hours per day for the activity picked in the pie (bold: its total; thin: each sub-category), or only the
- * sub-category picked in the breakdown. Optional straight best-fit line over the total (or the picked sub-category). */
+/** Hours per day for the activity picked in the pie (one line: its total), or only the sub-category picked
+ * in the breakdown. Optional straight best-fit line over the total (or the picked sub-category). */
 import { useMemo, useState } from "react"
 import { useSearchParams } from "react-router"
 import { CartesianGrid, Line, LineChart, Tooltip, XAxis, YAxis } from "recharts"

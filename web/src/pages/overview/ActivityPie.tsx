@@ -1,7 +1,7 @@
 /** Hours per activity. Each slice is labelled with its name and share (outside, with a line, when it doesn't fit).
  * Hover a slice (phone: tap) for its total, average per tracked day and top 3 sub-activities; click it (phone: tap it
  * again) to swap the pie for that activity's full breakdown. */
-import { useMemo, useState, type ReactNode } from "react"
+import { useMemo, type ReactNode } from "react"
 import { useLocation, useNavigate, useSearchParams } from "react-router"
 import { Cell, Pie, PieChart, Tooltip, type PieLabelRenderProps } from "recharts"
 import { ArrowLeft } from "lucide-react"
@@ -71,14 +71,15 @@ function makeLabel(spots: Map<string, LabelSpot>) {
 
 /** The pie with a header row on top. Both views (activities, breakdown) use this same frame, so the pie sits in
  * exactly the same place: on wide screens the area is as tall as the heatmap and the pie is centered in it. */
-function PieView({ slices, title, onPick, selected, onSelect, showLegend, header }: {
+function PieView({ slices, title, onPick, selected, onSelect, showLegend, header, armed = null, onArm }: {
   slices: Slice[]; title: string; onPick?: (name: string) => void; showLegend: boolean; header: ReactNode
+  /** phone, activities view: the slice tapped once (its details show below; the heatmap highlights it) */
+  armed?: string | null; onArm?: (name: string | null) => void
   /** breakdown: the sub-category whose trend is shown alone (click/tap it again to show all) */
   selected?: string | null; onSelect?: (name: string | null) => void
 }) {
   const touch = useIsTouch(), compact = useIsNarrow() // phones: compact labels, bigger pie
   const [area, size] = useSize<HTMLDivElement>() // the chart's own box (below the header row on phones)
-  const [armed, setArmed] = useState<string | null>(null) // phone: the slice tapped once (its details show below)
   const total = slices.reduce((t, s) => t + s.hours, 0)
   const R = pieRadius(size.width, size.height, compact)
   const label = useMemo(() => makeLabel(layoutLabels(slices, R, compact)), [slices, R, compact])
@@ -86,7 +87,7 @@ function PieView({ slices, title, onPick, selected, onSelect, showLegend, header
   const tap = (name: string) => {
     if (onSelect) return onSelect(selected === name ? null : name)
     if (!touch) return onPick?.(name)
-    if (armed === name && onPick) { setArmed(null); onPick(name) } else setArmed(name)
+    if (armed === name && onPick) { onArm?.(null); onPick(name) } else onArm?.(name)
   }
   const focus = onSelect ? (selected ?? null) : touch ? armed : null // the highlighted slice (others dimmed)
   const armedSlice = touch ? slices.find((s) => s.name === focus) : undefined
@@ -150,7 +151,11 @@ function PieView({ slices, title, onPick, selected, onSelect, showLegend, header
   )
 }
 
-export function ActivityPie({ rows, days, showLegend }: { rows: SummaryRow[]; days: number; showLegend: boolean }) {
+export function ActivityPie({ rows, days, showLegend, armed, onArm }: {
+  rows: SummaryRow[]; days: number; showLegend: boolean
+  /** phone: the activity tapped once (kept by the page so the heatmap can highlight it too) */
+  armed: string | null; onArm: (name: string | null) => void
+}) {
   // the open breakdown lives in the address (?activity=…), so Back (browser or phone) closes it first
   const [params, setParams] = useSearchParams()
   const navigate = useNavigate()
@@ -160,6 +165,7 @@ export function ActivityPie({ rows, days, showLegend }: { rows: SummaryRow[]; da
   if (!rows.length) return <p className="rounded-lg border bg-muted px-4 py-3 text-sm">No classified time in this range yet.</p>
 
   const open = (name: string) => {
+    onArm(null)
     const next = new URLSearchParams(params)
     next.set("activity", name)
     next.delete("sub")
@@ -201,7 +207,8 @@ export function ActivityPie({ rows, days, showLegend }: { rows: SummaryRow[]; da
   const slices: Slice[] = main.map((m) => ({ ...m, avg: perDay(m.hours, days), top: top3(acts.get(m.name)!.subs) }))
   return (
     <div className="space-y-2">
-      <PieView slices={slices} onPick={open} showLegend={showLegend} title="Pie chart of hours per activity." header={null} />
+      <PieView slices={slices} onPick={open} showLegend={showLegend} title="Pie chart of hours per activity." header={null}
+        armed={armed} onArm={onArm} />
       {!touch && <p className="text-sm text-muted-foreground">Hover a slice for its details; click it for its breakdown.</p>}
     </div>
   )

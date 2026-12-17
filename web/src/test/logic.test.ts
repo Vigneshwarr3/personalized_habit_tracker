@@ -1,7 +1,9 @@
 import { describe, expect, it } from "vitest"
 import { addDays, daysBetween, fmtHours, fmtRange, fmtSigned, fmtTime, localTs, todayIn } from "@/lib/time"
 import { rangeFor } from "@/pages/overview/range"
-import { cellKey, hoverText, mergeSpans, paintLabels, presentCategories, tickStep, UNCLASSIFIED_COLOR } from "@/pages/overview/heatmapModel"
+import {
+  cellFill, FADED_ALPHA, highlightFor, hoverText, presentCategories, quarter, SHADE_ALPHAS, tickStep, UNCLASSIFIED_COLOR, withAlpha,
+} from "@/pages/overview/heatmapModel"
 import { groupByActivity } from "@/pages/overview/activity"
 import type { HeatCell, SummaryRow } from "@/lib/queries"
 
@@ -78,15 +80,6 @@ describe("heatmap", () => {
     expect(hoverText("2026-11-03", 7, undefined)).toBe("2026-11-03  07:00<br>No data")
     expect(hoverText("2026-11-03", 7, cell({ devices: [] }))).toContain("from: manual label")
   })
-  it("picked hours merge into back-to-back spans per day", () => {
-    const keys = [cellKey("2026-11-04", 23), cellKey("2026-11-03", 10), cellKey("2026-11-03", 9), cellKey("2026-11-03", 12)]
-    expect(mergeSpans(keys)).toEqual([["2026-11-03", 9, 11], ["2026-11-03", 12, 13], ["2026-11-04", 23, 24]])
-  })
-  it("paint labels use the tracker timezone", () => {
-    const [a, b] = paintLabels([cellKey("2026-11-03", 9), cellKey("2026-11-04", 23)], TZ, 7)
-    expect(a).toEqual({ start_ts: localTs("2026-11-03", 9, TZ), end_ts: localTs("2026-11-03", 10, TZ), category: 7, note: "painted" })
-    expect(b.end_ts).toBe(localTs("2026-11-05", 0, TZ))
-  })
   it("fewer date labels on long ranges", () => {
     expect(tickStep(7, false)).toBe(1); expect(tickStep(14, true)).toBe(2); expect(tickStep(30, false)).toBe(2)
     expect(tickStep(60, false)).toBe(7)
@@ -106,26 +99,47 @@ describe("hours per activity", () => {
   })
 })
 
-describe("heatmap taps", async () => {
-  const { cellAt } = await import("@/pages/overview/heatmapModel")
-  const dates = ["2026-11-06", "2026-11-07", "2026-11-08"]
-  // plot area starts 50 px from the chart's left and 30 px from its top; each day is 100 px wide, each hour 20 px tall
-  const xaxis = { _offset: 50, p2c: (px: number) => px / 100 - 0.5 }
-  const yaxis = { _offset: 30, p2c: (px: number) => px / 20 - 0.5 }
-  const box = { left: 10, top: 200 } as DOMRect
-  const ev = (x: number, y: number, stale = "2026-11-06|9") =>
-    ({ points: [{ xaxis, yaxis, customdata: stale }], event: { clientX: x, clientY: y } }) as never
-  it("uses where the finger touched, not Plotly's (possibly previous) hover", () => {
-    // day 2 (x 150..250 in plot space), hour 10 (y 200..220)
-    expect(cellAt(ev(10 + 50 + 210, 200 + 30 + 210), box, dates)).toBe("2026-11-08|10")
-    expect(cellAt(ev(10 + 50 + 140, 200 + 30 + 250), box, dates)).toBe("2026-11-07|12")
+describe("heatmap highlight (activity / sub-activity picked in the pie)", () => {
+  const row = (category: string, activity: string, color: string): SummaryRow =>
+    ({ category_id: 1, category, color, hours: 1, activity_id: 1, activity, activity_color: "#abcdef" })
+  const rows = [row("Learning › General", "Learning", "#00ff00"), row("Learning › Books", "Learning", "#0000ff"),
+    row("Career › LinkedIn", "Career", "#ff0000")]
+  // cells are colored by their main ACTIVITY; minutes are per sub-activity
+  const learning = cell({ category: "Learning", color: "#aaaaaa" })
+  const career = cell({ category: "Career", color: "#cccccc", minutes: { "Career › LinkedIn": 50, "Learning › General": 10 } })
+
+  it("finds the activity, or its sub-activity by short name; nothing for unknown ones", () => {
+    expect(highlightFor(rows, "Learning", null)).toEqual({ activity: "Learning" })
+    expect(highlightFor(rows, "Learning", "Books")).toEqual({ activity: "Learning", sub: { category: "Learning › Books", color: "#0000ff" } })
+    expect(highlightFor(rows, "Learning", "Nope")).toEqual({ activity: "Learning" })
+    expect(highlightFor(rows, "Gone", null)).toBeNull()
+    expect(highlightFor(rows, null, null)).toBeNull()
   })
-  it("touch events use the finger's position", () => {
-    const e = { points: [{ xaxis, yaxis, customdata: "x" }], event: { changedTouches: [{ clientX: 10 + 50 + 30, clientY: 200 + 30 + 5 }] } } as never
-    expect(cellAt(e, box, dates)).toBe("2026-11-06|0")
+  it("nothing picked: normal colors; no data stays empty", () => {
+    expect(cellFill(learning, null)).toBe("#aaaaaa")
+    expect(cellFill(cell({ category_id: null, category: "Unclassified", color: null }), null)).toBe(UNCLASSIFIED_COLOR)
+    expect(cellFill(undefined, { activity: "Learning" })).toBeNull()
   })
-  it("falls back to Plotly's answer when the position can't be used", () => {
-    expect(cellAt(ev(10 + 50 + 900, 230, "2026-11-07|3"), box, dates)).toBe("2026-11-07|3") // outside the days
-    expect(cellAt({ points: [{ customdata: "2026-11-07|4" }], event: undefined } as never, box, dates)).toBe("2026-11-07|4")
+  it("activity: its main hours keep full color, every other hour fades", () => {
+    const hl = highlightFor(rows, "Learning", null)
+    expect(cellFill(learning, hl)).toBe("#aaaaaa")
+    expect(cellFill(career, hl)).toBe(`rgba(204,204,204,${FADED_ALPHA})`) // 10 min of Learning, but Career is the main one
+  })
+  it("sub-activity: every hour with any of its minutes, in its color, 4 shades by minutes", () => {
+    const hl = highlightFor(rows, "Learning", "General")
+    expect(cellFill(learning, hl)).toBe(withAlpha("#00ff00", SHADE_ALPHAS[2])) // 40 min
+    expect(cellFill(career, hl)).toBe(withAlpha("#00ff00", SHADE_ALPHAS[0])) // 10 min, even though Career is the main one
+    expect(cellFill(cell({ category: "Learning", minutes: { "Learning › General": 60 } }), hl)).toBe("#00ff00")
+    expect(cellFill(cell({ category: "Learning", color: "#aaaaaa", minutes: { "Learning › Books": 60 } }), hl))
+      .toBe(`rgba(170,170,170,${FADED_ALPHA})`)
+  })
+  it("quarter steps: 1–15, 16–30, 31–45, 46–60 min", () => {
+    expect([1, 15, 16, 30, 31, 45, 46, 60].map(quarter)).toEqual([0, 0, 1, 1, 2, 2, 3, 3])
+  })
+  it("withAlpha: hex to rgba, other strings unchanged", () => {
+    expect(withAlpha("#102030", 0.5)).toBe("rgba(16,32,48,0.5)")
+    expect(withAlpha("#abc", 0.5)).toBe("rgba(170,187,204,0.5)")
+    expect(withAlpha("#102030", 1)).toBe("#102030")
+    expect(withAlpha("red", 0.5)).toBe("red")
   })
 })

@@ -16,6 +16,7 @@ from fastapi.responses import FileResponse, JSONResponse, RedirectResponse
 from pydantic import BaseModel, Field, field_validator
 
 from . import auth, categories as cat_svc, kpis, views
+from .daytotals import DayTotals, get_threshold, set_threshold
 from .backup import backup_now, start_scheduler
 from .classify.model import WindowModel, label_signature
 from .classify.pipeline import Classifier
@@ -131,6 +132,11 @@ class KGCorrectIn(BaseModel):
     apply_to_parent: bool = False  # "apply to whole channel/site"
 
 
+class ThresholdIn(BaseModel):
+    op: Literal[">=", "<="] = ">="
+    minutes: float | None = Field(None, ge=0, le=1440)  # None = not set (">=": any time; "<=": 0 min)
+
+
 class DeviceIn(BaseModel):
     name: str = Field(..., pattern=r"^[A-Za-z0-9_.-]{1,64}$")
     source: str = Field(..., pattern=r"^[a-z0-9_-]{1,20}$")
@@ -153,6 +159,7 @@ def create_app(cfg: Config | None = None, start_background: bool | None = None,
     classifier = Classifier(cfg, kg, model, locator)
     classifier.ui_fn = kpis.load_ui  # validates rules/routines at startup: bad YAML fails fast
     train_lock = threading.Lock()
+    totals = DayTotals(cfg, classifier, model_fp=lambda: (model.meta.get("trained_at"), model.active))
 
     def train_model(conn) -> dict:
         with train_lock:
@@ -206,11 +213,21 @@ def create_app(cfg: Config | None = None, start_background: bool | None = None,
         finally:
             conn.close()
 
+    def totals_worker(stop: threading.Event) -> None:
+        """Keep the calendar's saved daily totals fresh, so opening it rarely waits for a refresh."""
+        while not stop.wait(600):
+            try:
+                totals.refresh_async()
+                totals.wait()
+            except Exception:
+                log.exception("day totals worker failed")
+
     @asynccontextmanager
     async def lifespan(app: FastAPI):
         stop = threading.Event()
         if start_background:
             start_scheduler(cfg, stop)
+            threading.Thread(target=totals_worker, args=(stop,), name="ht-totals", daemon=True).start()
             if kg.enabled:
                 threading.Thread(target=kg_worker, args=(stop,), name="ht-kg", daemon=True).start()
             if model.s["enabled"]:
@@ -222,6 +239,7 @@ def create_app(cfg: Config | None = None, start_background: bool | None = None,
     app.state.cfg = cfg
     app.state.classifier = classifier
     app.state.kg = kg
+    app.state.totals = totals
 
     # ---- dependencies
     def get_conn() -> Iterator:
@@ -567,6 +585,18 @@ def create_app(cfg: Config | None = None, start_background: bool | None = None,
             "summary": views.summary(ws, cfg.window_s),
             "categories": [c.as_dict() for c in cat_svc.all_categories(conn, include_hidden=False)],
         }
+
+    # ---- calendar + frequency: minutes per day over the whole history, and the category's "done" rule
+    @app.get("/calendar/{cid}")
+    def get_calendar(cid: int, conn: Conn, _: Admin):
+        c = cat_svc.get(conn, cat_svc.resolve_id(conn, cid))
+        return {"category_id": c.id, "category": c.name, "color": c.color,
+                "threshold": get_threshold(conn, c.id)} | totals.for_category(conn, c.id)
+
+    @app.put("/calendar/{cid}/threshold")
+    def put_threshold(cid: int, body: ThresholdIn, conn: Conn, _: Admin):
+        c = cat_svc.get(conn, cat_svc.resolve_id(conn, cid))
+        return set_threshold(conn, c.id, body.op, body.minutes)
 
     # ---- overview cards + dashboard settings (same on every device)
     @app.get("/ui-settings")

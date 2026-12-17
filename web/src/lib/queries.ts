@@ -93,6 +93,27 @@ export const useKpis = (r: Range | undefined) =>
     enabled: !!r,
   })
 
+/** Calendar + frequency for one category: minutes per day over the whole history (finished days with any
+ * data), and its "done" rule. While the server is still refreshing saved days (`stale`), ask again every 2 s. */
+export interface CalendarData {
+  category_id: number
+  category: string
+  color: string
+  threshold: { op: ">=" | "<="; minutes: number | null }
+  today: string
+  first_day: string | null
+  days: Record<string, number>
+  stale: boolean
+}
+
+export const useCalendar = (id: number | undefined) =>
+  useQuery({
+    queryKey: ["calendar", id],
+    queryFn: () => api.get<CalendarData>(`/calendar/${id}`),
+    enabled: id !== undefined,
+    refetchInterval: (q) => (q.state.data?.stale ? 2000 : false),
+  })
+
 /** Everything the server knows about the tracker's timezone + "today" there. */
 export function useToday() {
   const status = useStatus()

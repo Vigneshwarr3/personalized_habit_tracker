@@ -139,6 +139,8 @@ def init_db(cfg: Config) -> None:
         from .location import LOCATION_SCHEMA, add_columns as _loc_cols  # phone location (coarse) + places
         conn.executescript(LOCATION_SCHEMA)
         _loc_cols(conn)
+        from .daytotals import init_schema as _day_schema  # calendar: saved daily totals + thresholds
+        _day_schema(conn)
         row = conn.execute("SELECT value FROM meta WHERE key='schema_version'").fetchone()
         if row is None:
             conn.execute("INSERT INTO meta(key, value) VALUES('schema_version', ?)", (str(SCHEMA_VERSION),))

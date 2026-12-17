@@ -9,7 +9,7 @@ export interface TrendPoint { date: string; end: string; values: Record<string, 
 /** Short name of a sub-category, as the pie shows it ("Work › Meetings" -> "Meetings"). */
 export const shortName = (category: string) => category.split(" › ").slice(-1)[0]
 
-/** Hours per day (or per week for long ranges) for one activity: its total, plus each sub-category.
+/** Hours per day (or per week for long ranges) for one activity: one line, its total.
  * `sub` (a short sub-category name): only that sub-category. Days with nothing tracked count as 0 h.
  * Works from the heatmap cells' per-hour minutes, which are counted the same way as the pie's hours. */
 export function trendFor(cells: HeatCell[], dates: string[], rows: SummaryRow[], activity: string, sub: string | null) {
@@ -18,11 +18,7 @@ export function trendFor(cells: HeatCell[], dates: string[], rows: SummaryRow[],
   const color = mine[0]?.activity_color ?? mine[0]?.color ?? "#888888"
   const lines: TrendLine[] = sub
     ? picked.map((r) => ({ key: r.category, name: shortName(r.category), color: r.color, total: true }))
-    : [
-        { key: "__total", name: activity, color, total: true },
-        // one sub-category that is the whole activity: its line would just repeat the total
-        ...(mine.length > 1 ? [...mine].sort((a, b) => b.hours - a.hours).map((r) => ({ key: r.category, name: shortName(r.category), color: r.color })) : []),
-      ]
+    : [{ key: "__total", name: activity, color, total: true }]
   const cats = new Set(picked.map((r) => r.category))
 
   const daily = new Map<string, Record<string, number>>(dates.map((d) => [d, {}]))
