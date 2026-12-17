@@ -130,6 +130,7 @@ model:
   min_support: 8             # held-out windows needed before trusting the comparison for a category
   f1_margin: 0.02            # the model must beat the routines' F1 by this much to take over a category
   min_probability: 0.5       # below this the routines' answer is kept
+  override_probability: 0.9  # at or above this the model's answer replaces ANY routine answer (you chose 2026-12-17)
   cv_folds: 4                # time-based folds: train on earlier days, test on later ones
   train_hour_local: 4        # nightly retraining (only when your labels changed)
   dir: data/models/window_model

@@ -3,7 +3,7 @@ from __future__ import annotations
 
 from datetime import date, timedelta
 
-from server.app.classify.model import time_folds
+from server.app.classify.model import combine, time_folds
 from server.app.db import connect
 from server.app.ingest import ingest
 
@@ -43,6 +43,23 @@ def test_time_folds_never_train_on_the_future():
     for tr, te in folds:
         assert max(tr) < min(te)
     assert time_folds(3, 4) == []
+
+
+def test_serving_rule_won_categories_and_very_sure_override():
+    WON, OTHER, ROUTINE = 1, 2, 3
+    en = {WON}
+    # categories the model won: as before (replaces Unclassified or its own categories, from 50% sure)
+    assert combine(None, WON, 0.6, en, 0.5, 0.9) == (WON, "model")
+    assert combine(ROUTINE, WON, 0.6, en, 0.5, 0.9) == (ROUTINE, "routine")   # 60% isn't enough to replace a routine
+    # any category, any routine answer, when the model is at least 90% sure
+    assert combine(ROUTINE, OTHER, 0.95, en, 0.5, 0.9) == (OTHER, "model")
+    assert combine(ROUTINE, WON, 0.9, en, 0.5, 0.9) == (WON, "model")
+    assert combine(None, OTHER, 0.92, en, 0.5, 0.9) == (OTHER, "model")
+    assert combine(ROUTINE, OTHER, 0.89, en, 0.5, 0.9) == (ROUTINE, "routine")
+    # agreeing with the routines: the routines' answer stands
+    assert combine(ROUTINE, ROUTINE, 0.99, en, 0.5, 0.9) == (ROUTINE, "routine")
+    # without an override level: the old rule
+    assert combine(ROUTINE, OTHER, 0.99, en, 0.5) == (ROUTINE, "routine")
 
 
 def test_confirm_day_creates_confirmed_labels_once(client, cfg):
@@ -91,6 +108,8 @@ def test_model_learns_what_routines_cannot_and_only_there(client, cfg):
     assert (ws[local_ts("20:15", new)]["category_id"], ws[local_ts("20:15", new)]["source"]) == (PARTY, "model")
     assert (ws[local_ts("09:00", new)]["category_id"], ws[local_ts("09:00", new)]["source"]) == (LEARN_ID, "routine")
     assert (ws[local_ts("21:00", new)]["category_id"], ws[local_ts("21:00", new)]["source"]) == (MOVIES_ID, "routine")
+    assert local_ts("12:00", new) not in ws  # no device activity: stays blank, the model never fills it
+    assert meta["override_probability"] == 0.9
 
     # your labels still win over the model
     client.post("/labels", json={"start_ts": local_ts("14:00", new), "end_ts": local_ts("14:15", new),

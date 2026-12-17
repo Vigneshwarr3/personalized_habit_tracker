@@ -207,6 +207,7 @@ export const useSignals = () => useQuery({ queryKey: ["signals"], queryFn: () =>
 interface Prf { precision: number; recall: number; f1: number; support: number }
 export interface ModelStatus {
   serving: boolean; trained_at?: number; n_labeled?: number; note?: string; labels_changed_since_training?: boolean
+  override_probability?: number
   accuracy?: { routines?: number | null; combined?: number | null }
   metrics?: Record<string, { enabled: boolean; model: Prf; routines: Prf }>
   names: Record<string, string>

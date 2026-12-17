@@ -3,8 +3,10 @@
 * Inactive until there are `min_labeled_windows` (300) labeled windows with activity data.
 * Evaluated with time-based cross-validation (train on earlier days, test on later ones; never the future)
   against the routines on exactly the same windows.
-* Used only for categories where it beats the routines (F1 by a margin, with enough examples), and it only
-  replaces a routine answer that is Unclassified or itself one of those categories. Routines stay the fallback.
+* Used for categories where it beats the routines (F1 by a margin, with enough examples), where it only
+  replaces a routine answer that is Unclassified or itself one of those categories; and, for any category, when it
+  is at least `override_probability` (90%) sure (chosen 2026-12-17: tested on later days, +7-11 points over the
+  stricter rule). Routines stay the fallback. Blocks without device activity are never given to the model.
 * Labels always win; the model never overrides them.
 """
 from __future__ import annotations
@@ -45,6 +47,7 @@ def model_settings(cfg: Config) -> dict:
         "min_support": int(m.get("min_support", 8)),
         "f1_margin": float(m.get("f1_margin", 0.02)),
         "min_probability": float(m.get("min_probability", 0.5)),
+        "override_probability": float(m.get("override_probability", 0.9)),
         "cv_folds": int(m.get("cv_folds", 4)),
         "train_hour_local": int(m.get("train_hour_local", 4)),
         "dir": m.get("dir", "data/models/window_model"),
@@ -132,9 +135,12 @@ def _fit(X: np.ndarray, y: np.ndarray, n_classes: int):
     return lgb.train(params, lgb.Dataset(X, label=y), num_boost_round=150)
 
 
-def combine(baseline, model_cls, model_p, enabled: set, min_p: float):
-    """The serving rule: the model answers only for categories where it beat the routines."""
+def combine(baseline, model_cls, model_p, enabled: set, min_p: float, override_p: float | None = None):
+    """The serving rule: the model answers for categories where it beat the routines, and anywhere it is at least
+    `override_p` sure (where it then agrees with the routines, the routines' answer stands)."""
     if model_cls in enabled and model_p >= min_p and (baseline is None or baseline in enabled):
+        return model_cls, "model"
+    if override_p is not None and model_p >= override_p and model_cls != baseline:
         return model_cls, "model"
     return baseline, "routine"
 
@@ -176,7 +182,7 @@ class WindowModel:
 
     @property
     def active(self) -> bool:
-        return self.s["enabled"] and self._booster is not None and bool(self._meta.get("enabled_categories"))
+        return self.s["enabled"] and self._booster is not None
 
     def predict(self, window_start: float, f: dict) -> tuple[int, float] | None:
         if not self.active:
@@ -194,7 +200,7 @@ class WindowModel:
             return None
         cls, p = pred
         enabled = set(self._meta["enabled_categories"])
-        chosen, src = combine(baseline, cls, p, enabled, self.s["min_probability"])
+        chosen, src = combine(baseline, cls, p, enabled, self.s["min_probability"], self.s["override_probability"])
         return (chosen, p) if src == "model" else None
 
     def train(self, conn, classifier: "Classifier") -> dict:
@@ -203,7 +209,7 @@ class WindowModel:
         n = len(rows)
         meta: dict = {"trained_at": time.time(), "n_labeled": n, "min_labeled_windows": s["min_labeled_windows"],
                       "label_signature": label_signature(conn), "active": False, "enabled_categories": [],
-                      "metrics": {}, "classes": [], "note": ""}
+                      "metrics": {}, "classes": [], "note": "", "override_probability": s["override_probability"]}
         if n < s["min_labeled_windows"]:
             meta["note"] = f"needs {s['min_labeled_windows']} labeled windows with activity; has {n}"
             return self._save(meta, None)
@@ -211,6 +217,9 @@ class WindowModel:
         counts = Counter(r["y"] for r in rows)
         classes = sorted(c for c, k in counts.items() if k >= s["min_class_examples"])
         idx = {c: i for i, c in enumerate(classes)}
+        if len(classes) < 2:
+            meta["note"] = "needs labeled blocks of at least 2 categories"
+            return self._save(meta, None)
         rows_m = [r for r in rows if r["y"] in idx]
         X = np.array([r["x"] for r in rows_m], dtype=float)
         y = np.array([idx[r["y"]] for r in rows_m])
@@ -233,16 +242,18 @@ class WindowModel:
         enabled = [c for c in classes
                    if m_model[c]["support"] >= s["min_support"]
                    and m_model[c]["f1"] >= m_base[c]["f1"] + s["f1_margin"]]
-        combined = [combine(b, m, p, set(enabled), s["min_probability"])[0] for b, m, p in zip(y_base, y_model, p_model)]
+        combined = [combine(b, m, p, set(enabled), s["min_probability"], s["override_probability"])[0]
+                    for b, m, p in zip(y_base, y_model, p_model)]
         acc = lambda pred: round(sum(1 for t, q in zip(y_true, pred) if t == q) / len(y_true), 3) if y_true else None
         meta.update({
             "classes": classes, "feature_names": feature_names(classifier.cfg.signals),
-            "enabled_categories": enabled, "active": bool(enabled), "cv_windows": len(y_true),
+            "enabled_categories": enabled, "active": True, "cv_windows": len(y_true),
             "accuracy": {"routines": acc(y_base), "model": acc(y_model), "combined": acc(combined)},
             "metrics": {str(c): {"model": m_model[c], "routines": m_base[c], "enabled": c in enabled} for c in classes},
-            "note": "" if enabled else "the model did not beat the routines for any category yet",
+            "note": "" if enabled else "the model did not beat the routines for any category yet; "
+                                       f"it is used only where it is at least {s['override_probability']:.0%} sure",
         })
-        final = _fit(X, y, len(classes)) if enabled else None
+        final = _fit(X, y, len(classes))
         return self._save(meta, final)
 
     def _save(self, meta: dict, booster) -> dict:

@@ -39,7 +39,7 @@ export function Model() {
   return (
     <div className="space-y-5">
       <PageTitle title="Learned model">
-        A LightGBM model trained on your labeled 15-minute blocks. It's tested on later days than it learned from, compared with your routines on the same blocks, and used only for categories where it's better. Your labels always win; routines remain the fallback. Retrains nightly when your labels change.
+        A LightGBM model trained on your labeled 15-minute blocks. It's tested on later days than it learned from, compared with your routines on the same blocks, and used for categories where it's better, plus any block where it's at least {Math.round((m?.override_probability ?? 0.9) * 100)}% sure. Blocks with no device activity stay blank. Your labels always win (fix anything in Corrections); routines remain the fallback. Retrains nightly when your labels change.
       </PageTitle>
       {!m || !stats.data ? <Skeleton className="h-28 w-full" /> : (
         <>
@@ -95,7 +95,7 @@ export function Model() {
               </TableBody>
             </Table>
           </div>
-          <p className="text-xs text-muted-foreground">Precision: when it says X, how often it's right. Recall: of your real X blocks, how many it finds. "Model used" = the model beat the routines for that category on later days.</p>
+          <p className="text-xs text-muted-foreground">Precision: when it says X, how often it's right. Recall: of your real X blocks, how many it finds. "Model used" = the model beat the routines for that category on later days (for other categories it still answers when it's very sure).</p>
         </div>
       )}
     </div>
